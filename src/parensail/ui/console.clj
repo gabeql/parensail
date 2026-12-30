@@ -349,7 +349,10 @@
 (defn- read-loop [{:keys [ui] :as app} draft]
   (loop [draft draft]
     (refresh-options! app)
-    (let [outcome (try (submit! app (term/prompt! ui draft))
+    (let [outcome (try (let [line (term/prompt! ui draft)]
+                         ;; No frame follows before the line has run, and it can replace this process.
+                         (client/tell! :accepted)
+                         (submit! app line))
                        (catch clojure.lang.ExceptionInfo e (term/error! ui (ex-message e))))]
       (if (= :exit outcome)
         (client/call! :finish :exit)

@@ -569,6 +569,7 @@
    :frame (fn [frame]
             (when-let [text (:draft frame)] (when (and (string? text) (< (count text) 200000)) (reset! draft text)))
             (glass/frame! glass frame))
+   :accepted (fn [] (reset! draft ""))
    :print (fn [text] (glass/print! glass text))
    :repaint (fn [] (glass/repaint! glass))
    :withdraw (fn [answer] (glass/withdraw! glass answer))})

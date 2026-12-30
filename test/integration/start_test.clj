@@ -119,6 +119,17 @@
       (type! "(exit)\r")
       @running)))
 
+(deftest a-command-that-replaces-the-interface-is-not-typed-again
+  (with-app {:changes [marked]} [] (fn [_])
+    (fn [type! shows! running]
+      (shows! "Ask anything" "MARKED m")
+      (type! "(live :reset)\r")
+      (shows! "Running the release without live changes.")
+      (type! "(help \"modle\")\r")
+      (shows! "There is no page and no function \"modle\".")
+      (type! "(exit)\r")
+      @running)))
+
 (deftest saved-changes-wait-for-the-end-of-a-turn
   (let [slow (fn [exchange] (Thread/sleep 4000) ((answer "Slow answer.") exchange))]
     (with-app {:changes [marked]} [slow] (fn [type!] (type! "Question\r"))
