@@ -57,12 +57,13 @@
         screens (LinkedBlockingQueue.)
         ;; A change of the screen is an event, so nothing here has to look again and again.
         shows! (fn [& texts]
-                 (loop [seen []]
-                   (let [{:keys [frame starting] :as screen} (.poll screens 60 TimeUnit/SECONDS)
+                 ;; One limit for all screens together, because a clock on the screen changes it each second.
+                 (loop [seen [] end (+ (System/nanoTime) (.toNanos TimeUnit/SECONDS 60))]
+                   (let [{:keys [frame starting] :as screen} (.poll screens (- end (System/nanoTime)) TimeUnit/NANOSECONDS)
                          shown (plain (str/join "\n" (cons starting (:rows frame))))]
                      (when-not screen
                        (throw (ex-info (str "The screen never showed " (pr-str texts) ". It shows:\n" (peek seen)) {})))
-                     (if (every? #(str/includes? shown %) texts) (conj seen shown) (recur (conj seen shown))))))]
+                     (if (every? #(str/includes? shown %) texts) (conj seen shown) (recur (conj seen shown) end)))))]
     (try
       (http/with-provider :openai-chat (model answers)
         (fn [connection _]
