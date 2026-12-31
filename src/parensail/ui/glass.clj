@@ -90,7 +90,7 @@
   (let [{:keys [cols rows top panel]} (layout glass)]
     {:cols cols :rows (max 3 (- rows (count top) (count panel)))}))
 
-(defn paint! [{:keys [^Display display lock state inline? left? find-file] :as glass}]
+(defn paint! [{:keys [^Terminal terminal ^Display display lock state inline? left? find-file] :as glass}]
   (locking lock
     (when-not @left?
       (let [{:keys [starting] :as now} @state
@@ -106,8 +106,11 @@
             lines (mapv #(row % width) (take-last space lines))
             dock (min dock (count lines))
             head (- (count lines) dock)
-            found (when find-file (links/find-all find-file (subvec lines 0 head)))
-            conversation (if found (mapv links/mark lines found) (subvec lines 0 head))
+            content (subvec lines 0 head)
+            ;; JLine's partial diffs can split an OSC 8 pair. Grapheme mode redraws whole rows.
+            conversation (if (and find-file (.getGraphemeClusterMode terminal))
+                           (mapv links/mark content (links/find-all find-file content))
+                           content)
             blank (when-not inline? (repeat (- space (count lines)) AttributedString/EMPTY))
             fit (map (fn [^AttributedString line]
                        (if (> (.columnLength line) width) (.columnSubSequence line 0 width) line)))
@@ -120,8 +123,6 @@
                              (let [{[x y] :cursor} (form-rows glass form {:cols cols :rows rows})]
                                [x (+ (- (count all) dock (count panel)) y)])
                              [x cursor-row])]
-        ;; A click needs what was on screen, not what a later frame brings.
-        (swap! state assoc :links {:top (+ (count top) (count blank)) :rows lines :found found})
         ;; Terminals disagree on the width of some characters, so a live row can
         ;; spill onto the next one. Then draw the panel again, over it.
         (when (and open (not inline?)) (.clear display))
@@ -416,18 +417,6 @@
           y (cond (<= y panel-start) y (<= y (+ panel-start (count panel))) 0 :else (- y (count panel)))]
       (if (pos? y) (str "\u001b[<" button ";" x ";" y end) ""))))
 
-(defn- click!
-  "Opens the file under a click. A drag, which ends elsewhere, selects text."
-  [{:keys [state on-open]} token]
-  (when-let [[_ x y end] (and on-open (re-matches #"\u001b\[<0;(\d+);(\d+)([Mm])" token))]
-    (let [place [(dec (parse-long x)) (dec (parse-long y))]
-          [{:keys [pressed links]}] (swap-vals! state assoc :pressed (when (= "M" end) place))
-          {:keys [top rows found]} links
-          [column line] place
-          i (- line (or top 0))]
-      (when (and (= "m" end) (= place pressed) (<= 0 i) (< i (count found)))
-        (some-> (links/at (rows i) (found i) column) on-open)))))
-
 (defn- color!
   "Keeps a color that the terminal reported. The live image gets both or none."
   [{:keys [state on-colors]} [_ code & channels]]
@@ -466,7 +455,6 @@
                     nil)
                   nil)
       :else (when-let [token (if request (request-key! glass panel token) token)]
-              (click! glass token)
               (or (relative glass token) token)))))
 
 (defn- answer-form!
@@ -587,13 +575,11 @@
 
 (defn open
   "Wraps an open terminal. The callbacks receive input, sizes and decisions."
-  [^Terminal terminal {:keys [inline? mouse? on-input on-attach on-size on-pause on-recover on-reset on-colors find-file on-open]}]
+  [^Terminal terminal {:keys [inline? mouse? on-input on-attach on-size on-pause on-recover on-reset on-colors find-file]}]
   {:terminal terminal :display (Display. (lines/terminal terminal) (not inline?)) :inline? inline? :mouse? mouse? :color? (colors?)
    :lock (Object.) :left? (volatile! false) :paste? (volatile! false) :held (volatile! nil) :cut (volatile! "") :state (atom {})
    :asking (ReentrantLock. true) :on-input on-input :on-attach on-attach :on-size on-size :on-pause on-pause :on-recover on-recover
-   :on-reset on-reset :on-colors on-colors :on-open on-open
-   ;; Without mouse reports no click arrives, so nothing may look like a link.
-   :find-file (when (and mouse? (not inline?)) find-file)})
+   :on-reset on-reset :on-colors on-colors :find-file find-file})
 
 (defn able?
   "Whether the terminal can show a chat or a form. The type dumb cannot move its cursor."

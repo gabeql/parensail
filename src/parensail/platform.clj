@@ -124,9 +124,3 @@
   "The command that shows a web address in the person's browser."
   [url]
   ((:open-url system) url))
-
-(defn open-file
-  "The command that shows a file: :media in its viewer, :text as text and :other in
-  its folder. It must not run the file."
-  [kind path]
-  ((:open-file system) kind path))

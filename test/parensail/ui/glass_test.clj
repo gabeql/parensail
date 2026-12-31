@@ -355,21 +355,26 @@
         (is (str/includes? (shown app) text)))
       (is (re-find #"(?m)^  ─$" (shown app))))))
 
-(deftest a-click-on-a-file-name-opens-that-file-and-a-drag-does-not
-  (let [root (.getCanonicalFile (.toFile (java.nio.file.Files/createTempDirectory "links" (make-array java.nio.file.attribute.FileAttribute 0))))
-        file (doto (io/file root "a b.txt") (spit "x"))
-        opened (atom [])]
+(deftest native-links-stay-balanced-when-a-path-changes
+  (let [root (.getCanonicalFile (.toFile (java.nio.file.Files/createTempDirectory "links" (make-array java.nio.file.attribute.FileAttribute 0))))]
     (try
       (with-screen {}
-        (fn [{:keys [glass]}]
-          (let [glass (assoc glass :mouse? true :find-file (links/finder (constantly [(str root)])) :on-open #(swap! opened conj %))
-                click (fn [from to] (glass/typed! glass (str "\033[<0;" from "M\033[<0;" to "m")))
-                ;; The row is the last one, because the conversation stands at the bottom.
-                row (:rows (glass/region glass))]
-            (glass/frame! glass {:rows ["see \033[36ma b.txt:3\033[0m, not c.txt"] :cursor [0 0] :dock 0})
-            (click (str "6;" row) (str "6;" row))
-            (is (= [file] @opened))
-            (click (str "6;" row) (str "9;" row))
-            (click (str "20;" row) (str "20;" row))
-            (is (= [file] @opened)))))
+        (fn [{:keys [glass term sent]}]
+          (.setGraphemeClusterMode term true true)
+          (let [glass (assoc glass :find-file (links/finder (constantly [(str root)])))
+                render! (fn [name]
+                          (let [before (count (sent))]
+                            (glass/frame! glass {:rows [(str "see \033[36m" name "\033[0m now")] :cursor [0 0] :dock 0})
+                            (subs (sent) before)))]
+            (doseq [name ["abc #.clj" "def #.clj"]]
+              (let [file (doto (io/file root name) (spit "x"))
+                    text (render! name)]
+                (is (str/includes? text (str "\033]8;;" (.toASCIIString (.toUri (.toPath file))) "\033\\")))
+                (is (str/includes? text "\033]8;;\033\\"))))
+            (let [script (doto (io/file root "script.clj") (spit "x"))]
+              (is (.setExecutable script true))
+              (is (not (str/includes? (render! (.getName script)) "\033]8;"))))
+            (doseq [name ["run.command" "run.html" ".hidden.txt" "program.jar"]]
+              (spit (io/file root name) "x")
+              (is (not (str/includes? (render! name) "\033]8;")))))))
       (finally (run! io/delete-file (reverse (file-seq root)))))))

@@ -26,11 +26,13 @@ Saved chats contain prompts and results as plain text on your computer. `--no-hi
 
 The tab of the terminal has the name of the chat, with a mark in front: `●` it works, `?` it needs you, `✓` it is done, `✗` it failed. The last two go away with your next key. A terminal that knows the [Program Status Protocol](https://www.superlogical.com/rex/docs/build/program-status) shows this in its own way instead.
 
-If you look at something else when the chat is done, failed or needs you, the terminal also notifies you. It must report its focus and know OSC 9, as Ghostty does. Its settings, or those of your system, turn this off.
+When the terminal loses focus, Parensail can notify you if a turn finishes, fails, or needs your input. This requires focus reporting and OSC 9 support. You can turn off notifications in your terminal or system settings.
 
 Open chats can send each other messages. Ask the agent for it.
 
 ## Files and images
+
+Parensail uses OSC 8 for links to workspace files. Your terminal controls how links open.
 
 `@src/file` or `@"a file.txt"` in a prompt attaches the start of up to four files of the workspace. Paste an image, or drag it into the terminal.
 

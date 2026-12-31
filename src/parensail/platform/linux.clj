@@ -232,9 +232,4 @@
    :shared-parent? (fn [path] (boolean (re-matches #"/home|/mnt|(?:/run)?/media(?:/[^/]+)?" path)))
    :clipboard-image (fn [file] {:argv ["/bin/sh" "-c" clipboard-script "sh" file]
                                 :env ["PATH" "WAYLAND_DISPLAY" "DISPLAY" "XDG_RUNTIME_DIR" "XAUTHORITY"]})
-   :open-url (fn [url] ["/usr/bin/xdg-open" url])
-   ;; xdg-open can run a script and knows no way to show it as text.
-   :open-file (fn [kind path]
-                (when-not (some #(System/getenv %) ["DISPLAY" "WAYLAND_DISPLAY"])
-                  (throw (ex-info "This session has no desktop to open a file on." {})))
-                ["/usr/bin/xdg-open" (if (= kind :media) path (.getParent (io/file path)))])})
+   :open-url (fn [url] ["/usr/bin/xdg-open" url])})

@@ -14,7 +14,6 @@
             [parensail.ui.approval :as approval]
             [parensail.ui.glass :as glass]
             [parensail.hooks :as hooks]
-            [parensail.workspace.host :as host]
             [parensail.session.history :as history]
             [parensail.image :as image]
             [parensail.agent.goal :as goal]
@@ -591,16 +590,6 @@
    :repaint (fn [] (glass/repaint! glass))
    :withdraw (fn [answer] (glass/withdraw! glass answer))})
 
-(defn- open-file!
-  "Shows the file that the person clicked, or says why it does not."
-  [{:keys [peer]} file]
-  (let [problem (try (let [{:keys [exit]} (host/execute (host/command (System/getProperty "user.home") (links/command file)) {} 10)]
-                       (when-not (zero? exit) "No program opens it."))
-                     (catch clojure.lang.ExceptionInfo e (ex-message e)))]
-    (when problem
-      (when-let [{:keys [link]} @peer]
-        (link/tell! link :event {:type :notice :text (str (.getName ^java.io.File file) ": " problem)})))))
-
 (defn- show-status! [glass {:keys [definitions saved? evaluated?]}]
   (glass/banner! glass (when (or evaluated? (and (seq definitions) (not saved?)))
                          "Live code changed · (live) · Ctrl+\\ to restore")))
@@ -700,7 +689,6 @@
                             (push! @server))
                 :find-file (links/finder #(when-let [{:keys [settings dirs]} (some-> (:current @server) deref)]
                                             (cons (:workspace settings) @dirs)))
-                :on-open (fn [file] (Thread/startVirtualThread #(open-file! @server file)))
                 :on-reset #(glass/offer-recovery! (:glass @server) (image/modified? (:image @server)))
                 :on-recover (fn [choice]
                               ;; The person may want to be rid of the work, too.

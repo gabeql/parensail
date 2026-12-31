@@ -107,9 +107,4 @@
    :locale "en_US.UTF-8"
    :shared-parent? #{"/Volumes"}
    :clipboard-image (fn [file] {:argv ["/usr/bin/osascript" "-l" "JavaScript" "-e" clipboard-script file]})
-   :open-url (fn [url] ["/usr/bin/open" url])
-   :open-file (fn [kind path]
-                (case kind
-                  :media ["/usr/bin/open" path]
-                  :text ["/usr/bin/open" "-t" path]
-                  :other ["/usr/bin/open" "-R" path]))})
+   :open-url (fn [url] ["/usr/bin/open" url])})

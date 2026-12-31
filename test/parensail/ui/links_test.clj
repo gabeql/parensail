@@ -1,7 +1,6 @@
 (ns parensail.ui.links-test
   (:require [clojure.java.io :as io]
             [clojure.test :refer [deftest is]]
-            [parensail.platform :as platform]
             [parensail.ui.links :as links])
   (:import [java.nio.file Files]
            [java.nio.file.attribute FileAttribute]
@@ -20,7 +19,7 @@
 
 (defn- linked [project rows]
   (let [rows (mapv #(AttributedString/fromAnsi ^String % (int 4)) rows)]
-    (mapv (fn [row found] (mapv (fn [{:keys [from to file]}] [(subs (str row) from to) (.getName ^java.io.File file)]) found))
+    (mapv (fn [row found] (mapv (fn [{:keys [from to uri]}] [(subs (str row) from to) (.getName (io/file (java.net.URI/create uri)))]) found))
           rows (links/find-all (links/finder (constantly [(str project)])) rows))))
 
 (deftest a-name-is-a-link-only-if-it-is-a-file-of-the-chat
@@ -37,11 +36,9 @@
       (is (= [[["Me at the" "Me at the zoo [1].webm"]] [["zoo [1].webm" "Me at the zoo [1].webm"]]]
              (linked project ["  as \033[36mMe at the\033[0m" "  \033[36mzoo [1].webm\033[0m."]))))))
 
-(deftest a-page-or-a-script-opens-as-text-and-never-in-a-program-that-runs-it
+(deftest scripts-and-unknown-types-are-plain-text
   (with-files
     (fn [project]
-      (with-redefs [platform/open-file (fn [kind _] kind)]
-        (doseq [[kind name content] [[:text "run.command" "#!/bin/sh"] [:text "page.html" "<script>"] [:text "picture.svg" "<svg>"]
-                                     [:media "clip.WEBM" "\0"] [:other "tool.jar" "PK\0"]]
-                :let [file (doto (io/file project name) (spit content))]]
-          (is (= kind (links/command file)) name))))))
+      (doseq [name ["run.command" "page.html" "picture.svg" "tool.jar"]]
+        (spit (io/file project name) "x")
+        (is (= [[]] (linked project [name])))))))

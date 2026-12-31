@@ -1,9 +1,7 @@
 (ns parensail.ui.links
-  "Files that the text on screen names, for a click of the person. The core finds
-  them in the rows that it draws, so what opens is always what the row says."
+  "Resolve paths in the displayed text. Only the core can turn a path into a link."
   (:require [clojure.java.io :as io]
-            [clojure.string :as str]
-            [parensail.platform :as platform])
+            [clojure.string :as str])
   (:import [java.io File]
            [org.jline.utils AttributedString AttributedStringBuilder AttributedStyle]))
 
@@ -12,10 +10,17 @@
 (defn- below? [^File file dirs]
   (some #(.startsWith (.toPath file) (.toPath (io/file %))) dirs))
 
+(defn- target [^File file]
+  ;; The terminal chooses the application. Don't link scripts or executable files.
+  (when (and (not (re-find #"/\." (str file)))
+             (re-find #"(?i)\.(?:clj[cs]?|edn|md|txt|json|toml|ya?ml|css|rs|go|c|cc|cpp|h|hpp|java|kt|swift|png|jpe?g|gif|webp|heic|bmp|tiff?|pdf|mp3|wav|m4a|flac|ogg|mp4|mov|webm|mkv)$" (.getName file))
+             (not (.canExecute file)))
+    (.toASCIIString (.toUri (.toPath file)))))
+
 (defn finder
-  "Returns a function that gives the file for a text such as src/a.clj:12, or nil.
+  "Returns a function that resolves text such as src/a.clj:12 to a link target or nil.
   dirs returns the directories of the chat. The first one is where a relative
-  path starts. Nothing outside them and the person's home is looked at, because
+  path starts. Nothing outside the workspace directories is looked up, because
   even a look can make a system mount a share."
   [dirs]
   (let [known (atom {})
@@ -23,10 +28,10 @@
         look (fn [text]
                (let [dirs (dirs)
                      path (-> text (str/replace #":\d+(?:[:-]\d+)?$" "") (str/replace #"^~(?=/)" (str/re-quote-replacement home)))
-                     within? #(when (and (below? % (cons home dirs)) (.isFile ^File %)) %)
+                     within? #(when (and (below? % dirs) (.isFile ^File %)) %)
                      file (.toFile (.normalize (.toPath (if (str/starts-with? path "/") (io/file path) (io/file (str (first dirs)) path)))))]
                  ;; A link can lead elsewhere, and its name can hide what it is.
-                 (some-> (within? file) .getCanonicalFile within?)))]
+                 (some-> (within? file) .getCanonicalFile within? target)))]
     (fn [text]
       (when (and (< 2 (count text) 1000) (re-find #"[./]" text) (not (re-find #"\p{Cntrl}|://" text)))
         (let [now (System/nanoTime)
@@ -65,7 +70,7 @@
       (some find-file [(str (:text a) (:text b)) (str (:text a) " " (:text b))]))))
 
 (defn find-all
-  "For each row, the links in it: :from and :to in characters, and the :file."
+  "Resolve the links in each row to character ranges and native URIs."
   [find-file rows]
   (let [parts (mapv runs rows)
         over (mapv (partial broken find-file) (partition 2 1 [[]] parts))]
@@ -73,43 +78,26 @@
                :let [parts (parts i)
                      above (when (pos? i) (over (dec i)))]]
            (vec (for [[k part] (map-indexed vector parts)
-                      link (let [file (or (when (and above (zero? k)) above)
-                                          (when (and (over i) (= k (dec (count parts)))) (over i))
-                                          (find-file (:text part)))]
-                             (if file
-                               [(assoc part :file file)]
-                               (keep #(when-let [file (find-file (:text %))] (assoc % :file file)) (words part))))]
-                  (select-keys link [:from :to :file])))))))
+                      link (let [hit (or (when (and above (zero? k)) above)
+                                         (when (and (over i) (= k (dec (count parts)))) (over i))
+                                         (find-file (:text part)))]
+                             (if hit
+                               [(assoc part :uri hit)]
+                               (keep #(when-let [target (find-file (:text %))] (assoc % :uri target)) (words part))))]
+                  (select-keys link [:from :to :uri])))))))
 
 (defn mark
-  "The row with its links underlined."
+  "Add OSC 8 hyperlinks without changing the row's width or style."
   ^AttributedString [^AttributedString row links]
   (if (empty? links)
     row
-    (let [out (AttributedStringBuilder.)
-          linked? (fn [i] (some #(and (<= (:from %) i) (< i (:to %))) links))]
-      (dotimes [i (.length row)]
-        (let [^AttributedStyle style (.styleAt row i)]
-          (.append out (str (.charAt row i)) (if (linked? i) (.underline style) style))))
-      (.toAttributedString out))))
-
-(defn at
-  "The file of the link in a column of a row, both counted from 0."
-  [^AttributedString row links column]
-  (some (fn [{:keys [from to file]}]
-          (when (and (<= (.columnLength (.subSequence row 0 from)) column)
-                     (< column (.columnLength (.subSequence row 0 to))))
-            file))
-        links))
-
-(defn- kind [^File file]
-  (cond
-    (re-find #"(?i)\.(?:png|jpe?g|gif|webp|heic|bmp|tiff?|pdf|mp3|wav|m4a|flac|ogg|mp4|mov|webm|mkv)$" (.getName file)) :media
-    (with-open [in (io/input-stream file)] (not-any? zero? (.readNBytes in 8000))) :text
-    :else :other))
-
-(defn command
-  "The command that shows a file. It never runs one: a text opens as text, and what
-  no viewer is for is shown in its folder."
-  [file]
-  (platform/open-file (kind file) (str file)))
+    (let [out (AttributedStringBuilder.)]
+      (loop [start 0 [{:keys [from to uri]} & more] links]
+        (if from
+          (do
+            (.append out row (int start) (int from))
+            (.append out (str "\033]8;;" uri "\033\\") AttributedStyle/HIDDEN)
+            (.append out row (int from) (int to))
+            (.append out "\033]8;;\033\\" AttributedStyle/HIDDEN)
+            (recur to more))
+          (.toAttributedString (.append out row (int start) (.length row))))))))
